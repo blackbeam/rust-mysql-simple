@@ -21,9 +21,9 @@ pub struct MyTcpBuilder<T> {
     read_timeout: Option<Duration>,
     write_timeout: Option<Duration>,
     keepalive_time_ms: Option<u32>,
-    #[cfg(any(target_os = "linux", target_os = "macos",))]
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     keepalive_probe_interval_secs: Option<u32>,
-    #[cfg(any(target_os = "linux", target_os = "macos",))]
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     keepalive_probe_count: Option<u32>,
     #[cfg(target_os = "linux")]
     user_timeout: Option<u32>,
@@ -36,7 +36,7 @@ impl<T: ToSocketAddrs> MyTcpBuilder<T> {
         self
     }
 
-    #[cfg(any(target_os = "linux", target_os = "macos",))]
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     pub fn keepalive_probe_interval_secs(
         &mut self,
         keepalive_probe_interval_secs: Option<u32>,
@@ -45,7 +45,7 @@ impl<T: ToSocketAddrs> MyTcpBuilder<T> {
         self
     }
 
-    #[cfg(any(target_os = "linux", target_os = "macos",))]
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     pub fn keepalive_probe_count(&mut self, keepalive_probe_count: Option<u32>) -> &mut Self {
         self.keepalive_probe_count = keepalive_probe_count;
         self
@@ -93,9 +93,9 @@ impl<T: ToSocketAddrs> MyTcpBuilder<T> {
             read_timeout: None,
             write_timeout: None,
             keepalive_time_ms: None,
-            #[cfg(any(target_os = "linux", target_os = "macos",))]
+            #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
             keepalive_probe_interval_secs: None,
-            #[cfg(any(target_os = "linux", target_os = "macos",))]
+            #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
             keepalive_probe_count: None,
             #[cfg(target_os = "linux")]
             user_timeout: None,
@@ -111,9 +111,9 @@ impl<T: ToSocketAddrs> MyTcpBuilder<T> {
             read_timeout,
             write_timeout,
             keepalive_time_ms,
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
             keepalive_probe_interval_secs,
-            #[cfg(any(target_os = "linux", target_os = "macos",))]
+            #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
             keepalive_probe_count,
             #[cfg(target_os = "linux")]
             user_timeout,
@@ -188,43 +188,26 @@ impl<T: ToSocketAddrs> MyTcpBuilder<T> {
         socket.set_read_timeout(read_timeout)?;
         socket.set_write_timeout(write_timeout)?;
         if let Some(duration) = keepalive_time_ms {
-            let conf =
+            let mut conf =
                 socket2::TcpKeepalive::new().with_time(Duration::from_millis(duration as u64));
+            #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+            if let Some(secs) = keepalive_probe_interval_secs {
+                conf = conf.with_interval(Duration::from_secs(secs as u64));
+            }
+            #[cfg(target_os = "windows")]
+            let without_count = conf.clone();
+            #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+            if let Some(count) = keepalive_probe_count {
+                conf = conf.with_retries(count);
+            }
+            // TCP_KEEPCNT needs Windows 10 1703 or later: if setting the count fails,
+            // fall back to the time and interval rather than failing the connection.
+            #[cfg(target_os = "windows")]
+            if socket.set_tcp_keepalive(&conf).is_err() {
+                socket.set_tcp_keepalive(&without_count)?;
+            }
+            #[cfg(not(target_os = "windows"))]
             socket.set_tcp_keepalive(&conf)?;
-        }
-        #[cfg(any(target_os = "linux", target_os = "macos",))]
-        if let Some(keepalive_probe_interval_secs) = keepalive_probe_interval_secs {
-            use std::os::unix::io::AsRawFd;
-            let fd = socket.as_raw_fd();
-            unsafe {
-                if libc::setsockopt(
-                    fd,
-                    libc::IPPROTO_TCP,
-                    libc::TCP_KEEPINTVL,
-                    &keepalive_probe_interval_secs as *const _ as *const libc::c_void,
-                    std::mem::size_of_val(&keepalive_probe_interval_secs) as libc::socklen_t,
-                ) != 0
-                {
-                    return Err(io::Error::last_os_error());
-                }
-            }
-        }
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        if let Some(keepalive_probe_count) = keepalive_probe_count {
-            use std::os::unix::io::AsRawFd;
-            let fd = socket.as_raw_fd();
-            unsafe {
-                if libc::setsockopt(
-                    fd,
-                    libc::IPPROTO_TCP,
-                    libc::TCP_KEEPCNT,
-                    &keepalive_probe_count as *const _ as *const libc::c_void,
-                    std::mem::size_of_val(&keepalive_probe_count) as libc::socklen_t,
-                ) != 0
-                {
-                    return Err(io::Error::last_os_error());
-                }
-            }
         }
         #[cfg(target_os = "linux")]
         if let Some(timeout) = user_timeout {
@@ -245,5 +228,34 @@ impl<T: ToSocketAddrs> MyTcpBuilder<T> {
         }
         socket.set_tcp_nodelay(nodelay)?;
         Ok(TcpStream::from(socket))
+    }
+}
+
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+mod tests {
+    use super::*;
+    use std::net::TcpListener;
+
+    #[test]
+    fn tcp_keepalive_options_are_applied_to_socket() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let mut builder = MyTcpBuilder::new(addr);
+        builder
+            .keepalive_time_ms(Some(10_000))
+            .keepalive_probe_interval_secs(Some(5))
+            .keepalive_probe_count(Some(3));
+        let stream = builder.connect().unwrap();
+        let sock = socket2::SockRef::from(&stream);
+        assert!(sock.keepalive().unwrap(), "SO_KEEPALIVE is on");
+        assert_eq!(
+            sock.tcp_keepalive_time().unwrap(),
+            Duration::from_millis(10_000)
+        );
+        assert_eq!(
+            sock.tcp_keepalive_interval().unwrap(),
+            Duration::from_secs(5)
+        );
+        assert_eq!(sock.tcp_keepalive_retries().unwrap(), 3);
     }
 }

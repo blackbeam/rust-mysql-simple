@@ -163,13 +163,13 @@ pub(crate) struct InnerOpts {
     /// TCP keep alive interval between subsequent probe for mysql connection.
     ///
     /// Can be defined using `tcp_keepalive_probe_interval_secs` connection url parameter.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     tcp_keepalive_probe_interval_secs: Option<u32>,
 
     /// TCP keep alive probe count for mysql connection.
     ///
     /// Can be defined using `tcp_keepalive_probe_count` connection url parameter.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     tcp_keepalive_probe_count: Option<u32>,
 
     /// TCP_USER_TIMEOUT time for mysql connection.
@@ -293,9 +293,9 @@ impl Default for InnerOpts {
             ssl_opts: None,
             pool_opts: PoolOpts::default(),
             tcp_keepalive_time: None,
-            #[cfg(any(target_os = "linux", target_os = "macos",))]
+            #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
             tcp_keepalive_probe_interval_secs: None,
-            #[cfg(any(target_os = "linux", target_os = "macos",))]
+            #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
             tcp_keepalive_probe_count: None,
             #[cfg(target_os = "linux")]
             tcp_user_timeout: None,
@@ -428,13 +428,13 @@ impl Opts {
     }
 
     /// TCP keep alive interval between subsequent probes for mysql connection.
-    #[cfg(any(target_os = "linux", target_os = "macos",))]
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     pub fn get_tcp_keepalive_probe_interval_secs(&self) -> Option<u32> {
         self.0.tcp_keepalive_probe_interval_secs
     }
 
     /// TCP keep alive probe count for mysql connection.
-    #[cfg(any(target_os = "linux", target_os = "macos",))]
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     pub fn get_tcp_keepalive_probe_count(&self) -> Option<u32> {
         self.0.tcp_keepalive_probe_count
     }
@@ -724,7 +724,7 @@ impl OptsBuilder {
                         }
                     }
                 }
-                #[cfg(any(target_os = "linux", target_os = "macos",))]
+                #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
                 "tcp_keepalive_probe_interval_secs" => {
                     //if cannot parse, default to none
                     self.opts.0.tcp_keepalive_probe_interval_secs = match value.parse::<u32>() {
@@ -734,7 +734,7 @@ impl OptsBuilder {
                         }
                     }
                 }
-                #[cfg(any(target_os = "linux", target_os = "macos",))]
+                #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
                 "tcp_keepalive_probe_count" => {
                     //if cannot parse, default to none
                     self.opts.0.tcp_keepalive_probe_count = match value.parse::<u32>() {
@@ -909,7 +909,7 @@ impl OptsBuilder {
     /// `tcp_keepalive_probe_interval_secs` url parameter.
     ///
     /// Can be defined using `tcp_keepalive_probe_interval_secs` connection url parameter.
-    #[cfg(any(target_os = "linux", target_os = "macos",))]
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     pub fn tcp_keepalive_probe_interval_secs(
         mut self,
         tcp_keepalive_probe_interval_secs: Option<u32>,
@@ -922,7 +922,7 @@ impl OptsBuilder {
     /// `tcp_keepalive_probe_count` url parameter.
     ///
     /// Can be defined using `tcp_keepalive_probe_count` connection url parameter.
-    #[cfg(any(target_os = "linux", target_os = "macos",))]
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     pub fn tcp_keepalive_probe_count(mut self, tcp_keepalive_probe_count: Option<u32>) -> Self {
         self.opts.0.tcp_keepalive_probe_count = tcp_keepalive_probe_count;
         self
@@ -1412,14 +1412,14 @@ mod test {
 
     #[test]
     fn should_convert_url_into_opts() {
-        #[cfg(any(target_os = "linux", target_os = "macos",))]
+        #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
         let tcp_keepalive_probe_interval_secs = "&tcp_keepalive_probe_interval_secs=8";
-        #[cfg(not(any(target_os = "linux", target_os = "macos",)))]
+        #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
         let tcp_keepalive_probe_interval_secs = "";
 
-        #[cfg(any(target_os = "linux", target_os = "macos",))]
+        #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
         let tcp_keepalive_probe_count = "&tcp_keepalive_probe_count=5";
-        #[cfg(not(any(target_os = "linux", target_os = "macos",)))]
+        #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
         let tcp_keepalive_probe_count = "";
 
         #[cfg(target_os = "linux")]
@@ -1442,9 +1442,9 @@ mod test {
                 db_name: Some("db-name".to_string()),
                 prefer_socket: false,
                 tcp_keepalive_time: Some(5000),
-                #[cfg(any(target_os = "linux", target_os = "macos",))]
+                #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
                 tcp_keepalive_probe_interval_secs: Some(8),
-                #[cfg(any(target_os = "linux", target_os = "macos",))]
+                #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
                 tcp_keepalive_probe_count: Some(5),
                 #[cfg(target_os = "linux")]
                 tcp_user_timeout: Some(6000),
@@ -1505,12 +1505,12 @@ mod test {
             "stmt_cache_size".to_string() => "33".to_string(),
             "max_allowed_packet".to_string() => "65536".to_string()
         };
-        #[cfg(any(target_os = "linux", target_os = "macos",))]
+        #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
         cnf_map.insert(
             "tcp_keepalive_probe_interval_secs".to_string(),
             "8".to_string(),
         );
-        #[cfg(any(target_os = "linux", target_os = "macos",))]
+        #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
         cnf_map.insert("tcp_keepalive_probe_count".to_string(), "5".to_string());
 
         let parsed_opts = OptsBuilder::new().from_hash_map(&cnf_map).unwrap();
@@ -1523,12 +1523,12 @@ mod test {
         assert_eq!(parsed_opts.opts.get_max_allowed_packet(), Some(65536));
         assert!(!parsed_opts.opts.get_prefer_socket());
         assert_eq!(parsed_opts.opts.get_tcp_keepalive_time_ms(), Some(5000));
-        #[cfg(any(target_os = "linux", target_os = "macos",))]
+        #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
         assert_eq!(
             parsed_opts.opts.get_tcp_keepalive_probe_interval_secs(),
             Some(8)
         );
-        #[cfg(any(target_os = "linux", target_os = "macos",))]
+        #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
         assert_eq!(parsed_opts.opts.get_tcp_keepalive_probe_count(), Some(5));
         assert_eq!(
             parsed_opts.opts.get_compress(),
