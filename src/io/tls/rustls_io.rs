@@ -23,6 +23,35 @@ use crate::{
     Result, SslOpts,
 };
 
+/// Roots the client trusts according to the given options.
+fn root_store(ssl_opts: &SslOpts) -> Result<RootCertStore> {
+    let mut root_store = RootCertStore::empty();
+    if !ssl_opts.disable_built_in_roots() {
+        root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().map(|x| x.to_owned()));
+    }
+
+    if let Some(root_cert_path) = ssl_opts.root_cert_path() {
+        let mut root_cert_data = vec![];
+        let mut root_cert_file = File::open(root_cert_path)?;
+        root_cert_file.read_to_end(&mut root_cert_data)?;
+
+        let mut root_certs = Vec::new();
+        for cert in certs(&mut &*root_cert_data) {
+            root_certs.push(cert?);
+        }
+
+        if root_certs.is_empty() && !root_cert_data.is_empty() {
+            root_certs.push(CertificateDer::from(root_cert_data));
+        }
+
+        for cert in &root_certs {
+            root_store.add(cert.to_owned())?;
+        }
+    }
+
+    Ok(root_store)
+}
+
 impl Stream {
     pub fn make_secure(self, host: url::Host, ssl_opts: SslOpts) -> Result<Stream> {
         if self.is_socket() {
@@ -36,27 +65,7 @@ impl Stream {
             url::Host::Ipv6(ip) => ip.to_string(),
         };
 
-        let mut root_store = RootCertStore::empty();
-        root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().map(|x| x.to_owned()));
-
-        if let Some(root_cert_path) = ssl_opts.root_cert_path() {
-            let mut root_cert_data = vec![];
-            let mut root_cert_file = File::open(root_cert_path)?;
-            root_cert_file.read_to_end(&mut root_cert_data)?;
-
-            let mut root_certs = Vec::new();
-            for cert in certs(&mut &*root_cert_data) {
-                root_certs.push(cert?);
-            }
-
-            if root_certs.is_empty() && !root_cert_data.is_empty() {
-                root_certs.push(CertificateDer::from(root_cert_data));
-            }
-
-            for cert in &root_certs {
-                root_store.add(cert.to_owned())?;
-            }
-        }
+        let root_store = root_store(&ssl_opts)?;
 
         let mut provider = (**ClientConfig::builder().crypto_provider()).clone();
         if let Some(cipher_suites) = ssl_opts.cipher_suites() {
@@ -239,6 +248,16 @@ mod tests {
     use rustls::pki_types::UnixTime;
 
     use super::*;
+
+    #[test]
+    fn built_in_roots_are_optional() {
+        let ca = SslOpts::default().with_root_cert_path(Some(std::path::Path::new("tests/ca.crt")));
+        let built_in = webpki_roots::TLS_SERVER_ROOTS.len();
+        assert_eq!(root_store(&SslOpts::default()).unwrap().len(), built_in);
+        assert_eq!(root_store(&ca).unwrap().len(), built_in + 1);
+        let only_ca = ca.with_disable_built_in_roots(true);
+        assert_eq!(root_store(&only_ca).unwrap().len(), 1);
+    }
 
     fn verify(
         skip_domain_validation: bool,

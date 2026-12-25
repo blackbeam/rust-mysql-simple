@@ -27,6 +27,7 @@ impl Stream {
         };
 
         let mut builder = TlsConnector::builder();
+        builder.disable_built_in_roots(ssl_opts.disable_built_in_roots());
         if let Some(root_cert_path) = ssl_opts.root_cert_path() {
             let mut root_cert_data = vec![];
             let mut root_cert_file = File::open(root_cert_path)?;

@@ -219,6 +219,8 @@ structure in the create API docs):
             [`rustls::crypto::ring::DEFAULT_CIPHER_SUITES`])
     *   `root_cert_path` - path to a certificate file (`PEM` or `DER`). `PEM` supports multiple
         certificates in a file.
+    *   `built_in_roots` - either `true` or `false`. `false` means that only the certificates given by
+        `root_cert_path` are trusted (see [`SslOpts::with_disable_built_in_roots`])
     *   `danger_skip_domain_validation` - either `true` or `false`
     *   `danger_accept_invalid_certs` - either `true` or `false`
     *   `cert_chain_path` - (`rustls`-only) path to client's certificate chain (requires `priv_key_path`)

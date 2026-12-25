@@ -43,6 +43,7 @@ pub struct SslOpts {
     #[cfg(any(feature = "native-tls", feature = "rustls"))]
     client_identity: Option<ClientIdentity>,
     root_cert_path: Option<Cow<'static, Path>>,
+    disable_built_in_roots: bool,
     skip_domain_validation: bool,
     accept_invalid_certs: bool,
     #[cfg(feature = "rustls")]
@@ -74,6 +75,18 @@ impl SslOpts {
         root_cert_path: Option<T>,
     ) -> Self {
         self.root_cert_path = root_cert_path.map(Into::into);
+        self
+    }
+
+    /// If `true`, the client will not trust the built-in root certificates: the platform store
+    /// for `native-tls`, `webpki-roots` for `rustls` (defaults to `false`).
+    ///
+    /// Only the certificates given by [`SslOpts::with_root_cert_path`] are trusted then.
+    ///
+    /// Can be defined using the `built_in_roots` connection url parameter
+    /// (`built_in_roots=false` disables the built-in roots).
+    pub fn with_disable_built_in_roots(mut self, disable_built_in_roots: bool) -> Self {
+        self.disable_built_in_roots = disable_built_in_roots;
         self
     }
 
@@ -129,6 +142,10 @@ impl SslOpts {
 
     pub fn root_cert_path(&self) -> Option<&Path> {
         self.root_cert_path.as_ref().map(AsRef::as_ref)
+    }
+
+    pub fn disable_built_in_roots(&self) -> bool {
+        self.disable_built_in_roots
     }
 
     pub fn skip_domain_validation(&self) -> bool {
@@ -672,6 +689,7 @@ impl OptsBuilder {
         #[cfg_attr(not(feature = "rustls"), expect(unused_mut, unused_variables))]
         let mut cipher_suites: Option<Vec<String>> = None;
         let mut root_cert_path: Option<PathBuf> = None;
+        let mut built_in_roots: Option<bool> = None;
         let mut skip_domain_validation: Option<bool> = None;
         let mut accept_invalid_certs: Option<bool> = None;
         #[cfg_attr(not(feature = "rustls"), expect(unused_mut, unused_variables))]
@@ -920,6 +938,12 @@ impl OptsBuilder {
                     ));
                 }
                 "root_cert_path" => root_cert_path = Some(PathBuf::from(value)),
+                "built_in_roots" => {
+                    built_in_roots =
+                        Some(value.parse::<bool>().map_err(|_| {
+                            UrlError::InvalidValue(key.to_string(), value.to_string())
+                        })?)
+                }
                 "danger_skip_domain_validation" => {
                     skip_domain_validation =
                         Some(value.parse::<bool>().map_err(|_| {
@@ -990,6 +1014,11 @@ impl OptsBuilder {
         if let Some(root_cert_path) = root_cert_path {
             let ssl_opts: &mut SslOpts = ssl_opts.get_or_insert_default();
             ssl_opts.root_cert_path = Some(Cow::Owned(root_cert_path));
+        }
+
+        if let Some(built_in_roots) = built_in_roots {
+            let ssl_opts: &mut SslOpts = ssl_opts.get_or_insert_default();
+            ssl_opts.disable_built_in_roots = !built_in_roots;
         }
 
         if let Some(skip_domain_validation) = skip_domain_validation {
@@ -1875,6 +1904,29 @@ mod test {
         assert_eq!(
             opts.get_ssl_opts().unwrap().root_cert_path(),
             Some(Path::new("foo"))
+        );
+    }
+
+    #[test]
+    fn built_in_roots() {
+        let opts = Opts::from_url("mysql://localhost/?root_cert_path=foo").unwrap();
+        assert!(!opts.get_ssl_opts().unwrap().disable_built_in_roots());
+        let opts = Opts::from_url("mysql://localhost/?built_in_roots=true").unwrap();
+        assert!(!opts.get_ssl_opts().unwrap().disable_built_in_roots());
+        let opts = Opts::from_url("mysql://localhost/?built_in_roots=false").unwrap();
+        assert!(opts.get_ssl_opts().unwrap().disable_built_in_roots());
+    }
+
+    #[test]
+    fn built_in_roots_invalid_value() {
+        let err =
+            Opts::from_url("mysql://localhost/?built_in_roots=funny_third_option").unwrap_err();
+        assert_eq!(
+            err,
+            super::UrlError::InvalidValue(
+                "built_in_roots".to_owned(),
+                "funny_third_option".to_owned()
+            )
         );
     }
 
