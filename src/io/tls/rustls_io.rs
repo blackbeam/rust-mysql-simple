@@ -16,11 +16,11 @@ use rustls::{
     pki_types::{CertificateDer, ServerName, UnixTime},
     CertificateError, ClientConfig, Error, RootCertStore, SignatureScheme,
 };
-use rustls_pemfile::certs;
 use sha2::{Digest, Sha256};
 use x509_parser::{asn1_rs::FromDer, certificate::X509Certificate};
 
 use crate::{
+    conn::opts::parse_certs,
     error::tls::TlsError,
     io::{Stream, TcpStream},
     Result, SslOpts,
@@ -52,17 +52,8 @@ impl Stream {
             let mut root_cert_file = File::open(root_cert_path)?;
             root_cert_file.read_to_end(&mut root_cert_data)?;
 
-            let mut root_certs = Vec::new();
-            for cert in certs(&mut &*root_cert_data) {
-                root_certs.push(cert?);
-            }
-
-            if root_certs.is_empty() && !root_cert_data.is_empty() {
-                root_certs.push(CertificateDer::from(root_cert_data));
-            }
-
-            for cert in &root_certs {
-                root_store.add(cert.to_owned())?;
+            for cert in parse_certs(root_cert_data)? {
+                root_store.add(cert)?;
             }
         }
 
@@ -227,7 +218,7 @@ impl ServerCertVerifier for DangerousVerifier {
 
 #[cfg(test)]
 mod tests {
-    use rustls::pki_types::UnixTime;
+    use rustls::pki_types::{pem::PemObject, UnixTime};
 
     use super::*;
 
@@ -239,7 +230,7 @@ mod tests {
         let ca = std::fs::read("tests/ca.crt").unwrap();
         let mut root_store = RootCertStore::empty();
         root_store
-            .add(certs(&mut &*ca).next().unwrap().unwrap())
+            .add(CertificateDer::from_pem_slice(&ca).unwrap())
             .unwrap();
         let verifier = WebPkiServerVerifier::builder(Arc::new(root_store))
             .build()
@@ -248,7 +239,7 @@ mod tests {
             DangerousVerifier::new(false, skip_domain_validation, verifier, None);
 
         let server_cert = std::fs::read(server_cert_path).unwrap();
-        let end_entity = certs(&mut &*server_cert).next().unwrap().unwrap();
+        let end_entity = CertificateDer::from_pem_slice(&server_cert).unwrap();
         let server_name = ServerName::try_from(name).unwrap();
 
         dangerous_verifier.verify_server_cert(&end_entity, &[], &server_name, &[], UnixTime::now())
