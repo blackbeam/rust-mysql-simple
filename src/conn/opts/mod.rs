@@ -35,6 +35,8 @@ pub mod pool_opts;
 pub use native_tls_opts::ClientIdentity;
 
 #[cfg(feature = "rustls")]
+pub(crate) use rustls_opts::parse_certs;
+#[cfg(feature = "rustls")]
 pub use rustls_opts::ClientIdentity;
 
 /// Ssl Options.
